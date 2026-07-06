@@ -301,6 +301,30 @@ input[type='number'] {
   margin: 0;
 }
 
+.explainer {
+  background: var(--panel-2);
+  border: 1px solid #356243;
+  border-radius: 8px;
+  padding: 10px 16px;
+  margin-bottom: 12px;
+}
+
+.explainer h3 {
+  margin: 2px 0 6px;
+  font-size: 0.95rem;
+  color: var(--accent);
+}
+
+.explainer ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.explainer li {
+  margin-bottom: 6px;
+  line-height: 1.45;
+}
+
 .ukeire-table {
   width: 100%;
   border-collapse: collapse;

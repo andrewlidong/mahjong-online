@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Tile from './Tile'
 import { TileIndex, fromCounts, tileName } from '../engine/tiles'
 import { DiscardOption, evaluateDiscards } from '../engine/ukeire'
+import { explainDiscard } from '../engine/explain'
 import { generateDiscardProblem } from '../engine/generate'
 
 interface Stats {
@@ -148,6 +149,16 @@ export default function DiscardTrainer() {
               {best.ukeire.count} tiles. You chose <strong>{tileName(choice!)}</strong> (
               {options.find((o) => o.discard === choice)!.ukeire.count} tiles).
             </p>
+          </div>
+          <div className="explainer">
+            <h3>Why?</h3>
+            <ul>
+              {explainDiscard(hand, best, options.find((o) => o.discard === choice)!).map(
+                (line, i) => (
+                  <li key={i}>{line}</li>
+                ),
+              )}
+            </ul>
           </div>
           <table className="ukeire-table">
             <thead>
