@@ -1,15 +1,25 @@
 import { NUM_TILE_TYPES, isTerminalOrHonor } from './tiles'
 
 // Shanten number: -1 = complete winning hand, 0 = tenpai, 1+ = tiles away from tenpai.
-// Works on counts[34] for a 13- or 14-tile hand (no called melds; trainer uses closed hands).
+// Works on counts[34] for a closed hand one tile short of complete, or with the draw.
+// `sets` is the number of melds a winning hand needs: 4 for 13-tile variants
+// (riichi, Hong Kong, ...), 5 for 16-tile variants (Taiwanese, Filipino).
 
-export function shantenStandard(counts: number[]): number {
+export interface HandConfig {
+  sets: number
+  sevenPairs: boolean
+  thirteenOrphans: boolean
+}
+
+export const RIICHI_CONFIG: HandConfig = { sets: 4, sevenPairs: true, thirteenOrphans: true }
+
+export function shantenStandard(counts: number[], sets = 4): number {
   const c = counts.slice()
-  let best = 8
+  let best = 2 * sets
 
   function evaluate(melds: number, tatsu: number, hasPair: boolean) {
-    if (melds + tatsu > 4) tatsu = 4 - melds
-    const s = 8 - 2 * melds - tatsu - (hasPair ? 1 : 0)
+    if (melds + tatsu > sets) tatsu = sets - melds
+    const s = 2 * sets - 2 * melds - tatsu - (hasPair ? 1 : 0)
     if (s < best) best = s
   }
 
@@ -37,17 +47,17 @@ export function shantenStandard(counts: number[]): number {
     if (c[i] >= 2) {
       c[i] -= 2
       if (!hasPair) dfs(i, melds, tatsu, true)
-      if (melds + tatsu < 4) dfs(i, melds, tatsu + 1, hasPair)
+      if (melds + tatsu < sets) dfs(i, melds, tatsu + 1, hasPair)
       c[i] += 2
     }
     // partial run: adjacent
-    if (i < 27 && i % 9 <= 7 && c[i + 1] > 0 && melds + tatsu < 4) {
+    if (i < 27 && i % 9 <= 7 && c[i + 1] > 0 && melds + tatsu < sets) {
       c[i]--; c[i + 1]--
       dfs(i, melds, tatsu + 1, hasPair)
       c[i]++; c[i + 1]++
     }
     // partial run: gap (kanchan)
-    if (i < 27 && i % 9 <= 6 && c[i + 2] > 0 && melds + tatsu < 4) {
+    if (i < 27 && i % 9 <= 6 && c[i + 2] > 0 && melds + tatsu < sets) {
       c[i]--; c[i + 2]--
       dfs(i, melds, tatsu + 1, hasPair)
       c[i]++; c[i + 2]++
@@ -84,15 +94,14 @@ export function shantenKokushi(counts: number[]): number {
   return 13 - kinds - (hasPair ? 1 : 0)
 }
 
-/** Minimum shanten across standard, seven pairs, and thirteen orphans. */
-export function shanten(counts: number[]): number {
-  return Math.min(
-    shantenStandard(counts),
-    shantenChiitoitsu(counts),
-    shantenKokushi(counts),
-  )
+/** Minimum shanten across the hand shapes the variant recognizes. */
+export function shanten(counts: number[], cfg: HandConfig = RIICHI_CONFIG): number {
+  let s = shantenStandard(counts, cfg.sets)
+  if (cfg.sevenPairs) s = Math.min(s, shantenChiitoitsu(counts))
+  if (cfg.thirteenOrphans) s = Math.min(s, shantenKokushi(counts))
+  return s
 }
 
-export function isWinningHand(counts: number[]): boolean {
-  return shanten(counts) === -1
+export function isWinningHand(counts: number[], cfg: HandConfig = RIICHI_CONFIG): boolean {
+  return shanten(counts, cfg) === -1
 }

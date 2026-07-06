@@ -5,9 +5,10 @@ import {
   fromCounts,
   toCounts,
 } from './tiles'
-import { shanten } from './shanten'
+import { HandConfig, RIICHI_CONFIG, shanten } from './shanten'
 import { evaluateDiscards } from './ukeire'
 import { WinContext, ScoreResult, scoreHand } from './score'
+import { FanContext, FanResult, FanTable, fanScore } from './fan'
 
 function randInt(n: number): number {
   return Math.floor(Math.random() * n)
@@ -30,22 +31,26 @@ function freshWall(): TileIndex[] {
 }
 
 /**
- * Generate a 14-tile discard problem at the target shanten by simulating a
+ * Generate a full-hand discard problem at the target shanten by simulating a
  * player who draws and discards greedily. This produces realistic mid-game
  * hand shapes rather than uniformly random noise.
  */
-export function generateDiscardProblem(targetShanten: number): number[] {
+export function generateDiscardProblem(
+  targetShanten: number,
+  cfg: HandConfig = RIICHI_CONFIG,
+): number[] {
+  const baseTiles = cfg.sets * 3 + 1 // 13 or 16
   for (let attempt = 0; attempt < 50; attempt++) {
     const wall = freshWall()
-    const hand = toCounts(wall.splice(0, 13))
+    const hand = toCounts(wall.splice(0, baseTiles))
 
     for (let turn = 0; turn < 40 && wall.length > 0; turn++) {
       hand[wall.pop()!]++
-      const s = shanten(hand)
+      const s = shanten(hand, cfg)
       if (s <= targetShanten) {
         // stop only if the problem is non-trivial: several discards keep the
         // same shanten but with different acceptance
-        const opts = evaluateDiscards(hand)
+        const opts = evaluateDiscards(hand, cfg)
         const atBest = opts.filter((o) => o.shanten === opts[0].shanten)
         const counts = new Set(atBest.map((o) => o.ukeire.count))
         if (s === targetShanten && atBest.length >= 2 && counts.size >= 2) {
@@ -53,26 +58,22 @@ export function generateDiscardProblem(targetShanten: number): number[] {
         }
         if (s < targetShanten) break // overshot; try a new deal
       }
-      // greedy discard: keep the best 13-tile hand
-      const opts = evaluateDiscards(hand)
+      // greedy discard: keep the best remaining hand
+      const opts = evaluateDiscards(hand, cfg)
       hand[opts[0].discard]--
     }
   }
   // fallback: return whatever the last simulation produced (extremely unlikely)
   const wall = freshWall()
-  return toCounts(wall.splice(0, 14))
-}
-
-export interface ScoringProblem {
-  counts: number[]
-  tiles: TileIndex[]
-  ctx: WinContext
-  result: ScoreResult
+  return toCounts(wall.splice(0, baseTiles + 1))
 }
 
 type SetChoice = { kind: 'run' | 'triplet'; tile: TileIndex }
 
-function tryBuildWinningHand(bias: 'normal' | 'triplets' | 'flush' | 'chiitoi'): number[] | null {
+function tryBuildWinningHand(
+  bias: 'normal' | 'triplets' | 'flush' | 'chiitoi',
+  sets: number,
+): number[] | null {
   const counts = new Array(NUM_TILE_TYPES).fill(0)
 
   const canAdd = (t: TileIndex, n: number) => counts[t] + n <= 4
@@ -103,7 +104,7 @@ function tryBuildWinningHand(bias: 'normal' | 'triplets' | 'flush' | 'chiitoi'):
     return { kind: 'run', tile: suit * 9 + randInt(7) }
   }
 
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < sets; i++) {
     let placed = false
     for (let tries = 0; tries < 30 && !placed; tries++) {
       const s = randomSet()
@@ -130,14 +131,25 @@ function tryBuildWinningHand(bias: 'normal' | 'triplets' | 'flush' | 'chiitoi'):
   return null
 }
 
-/** Generate a random scoring drill: a complete hand plus win context, guaranteed to have yaku. */
+function randomBias(allowChiitoi: boolean): 'normal' | 'triplets' | 'flush' | 'chiitoi' {
+  const roll = Math.random()
+  if (roll < 0.6) return 'normal'
+  if (roll < 0.75) return 'triplets'
+  if (roll < 0.92) return 'flush'
+  return allowChiitoi ? 'chiitoi' : 'flush'
+}
+
+export interface ScoringProblem {
+  counts: number[]
+  tiles: TileIndex[]
+  ctx: WinContext
+  result: ScoreResult
+}
+
+/** Generate a random riichi scoring drill, guaranteed to have yaku. */
 export function generateScoringProblem(): ScoringProblem {
   for (;;) {
-    const roll = Math.random()
-    const bias: 'normal' | 'triplets' | 'flush' | 'chiitoi' =
-      roll < 0.6 ? 'normal' : roll < 0.75 ? 'triplets' : roll < 0.92 ? 'flush' : 'chiitoi'
-
-    const counts = tryBuildWinningHand(bias)
+    const counts = tryBuildWinningHand(randomBias(true), 4)
     if (!counts) continue
 
     const tiles = fromCounts(counts)
@@ -158,5 +170,37 @@ export function generateScoringProblem(): ScoringProblem {
     if (result.isYakuman && Math.random() < 0.7) continue
 
     return { counts, tiles, ctx, result }
+  }
+}
+
+export interface FanProblem {
+  counts: number[]
+  tiles: TileIndex[]
+  ctx: FanContext
+  winTile: TileIndex
+  result: FanResult
+}
+
+/** Generate a fan/tai counting drill for Hong Kong or Taiwanese scoring. */
+export function generateFanProblem(table: FanTable, sets: number): FanProblem {
+  for (;;) {
+    const counts = tryBuildWinningHand(randomBias(false), sets)
+    if (!counts) continue
+
+    const tiles = fromCounts(counts)
+    const winTile = pick(tiles)
+    const ctx: FanContext = {
+      roundWind: EAST + randInt(2),
+      seatWind: EAST + randInt(4),
+      tsumo: Math.random() < 0.45,
+    }
+
+    const result = fanScore(counts, ctx, table, sets)
+    if (!result) continue
+
+    // avoid a stream of monster hands; keep most drills instructive
+    if (result.capped && Math.random() < 0.6) continue
+
+    return { counts, tiles, ctx, winTile, result }
   }
 }

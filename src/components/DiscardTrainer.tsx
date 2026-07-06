@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Tile from './Tile'
 import { TileIndex, fromCounts, tileName } from '../engine/tiles'
 import { DiscardOption, evaluateDiscards } from '../engine/ukeire'
-import { explainDiscard } from '../engine/explain'
+import { ExplainStyle, explainDiscard } from '../engine/explain'
 import { generateDiscardProblem } from '../engine/generate'
+import { Variant, handConfig } from '../engine/variants'
 
 interface Stats {
   attempts: number
@@ -14,11 +15,17 @@ interface Stats {
 }
 
 const EMPTY_STATS: Stats = { attempts: 0, perfect: 0, good: 0, streak: 0, bestStreak: 0 }
-const STATS_KEY = 'mahjong-trainer:discard-stats'
 
-function loadStats(): Stats {
+function statsKey(variantId: string): string {
+  // the original riichi-only build used the un-suffixed key; keep those stats
+  return variantId === 'riichi'
+    ? 'mahjong-trainer:discard-stats'
+    : `mahjong-trainer:discard-stats:${variantId}`
+}
+
+function loadStats(variantId: string): Stats {
   try {
-    const raw = localStorage.getItem(STATS_KEY)
+    const raw = localStorage.getItem(statsKey(variantId))
     return raw ? { ...EMPTY_STATS, ...JSON.parse(raw) } : EMPTY_STATS
   } catch {
     return EMPTY_STATS
@@ -42,26 +49,29 @@ const GRADE_LABEL: Record<Grade, string> = {
   poor: 'There was a better discard.',
 }
 
-export default function DiscardTrainer() {
+export default function DiscardTrainer({ variant }: { variant: Variant }) {
+  const cfg = useMemo(() => handConfig(variant), [variant])
   const [difficulty, setDifficulty] = useState<1 | 2>(1)
-  const [hand, setHand] = useState<number[]>(() => generateDiscardProblem(1))
+  const [hand, setHand] = useState<number[]>(() => generateDiscardProblem(1, cfg))
   const [choice, setChoice] = useState<TileIndex | null>(null)
-  const [stats, setStats] = useState<Stats>(loadStats)
+  const [stats, setStats] = useState<Stats>(() => loadStats(variant.id))
 
   const tiles = useMemo(() => fromCounts(hand), [hand])
-  const options = useMemo(() => evaluateDiscards(hand), [hand])
+  const options = useMemo(() => evaluateDiscards(hand, cfg), [hand, cfg])
   const answered = choice !== null
+  const explainStyle: ExplainStyle =
+    variant.scoring === 'riichi' ? 'riichi' : variant.scoring ? 'fan' : 'plain'
 
   useEffect(() => {
-    localStorage.setItem(STATS_KEY, JSON.stringify(stats))
-  }, [stats])
+    localStorage.setItem(statsKey(variant.id), JSON.stringify(stats))
+  }, [stats, variant.id])
 
   const nextHand = useCallback(
     (d: 1 | 2 = difficulty) => {
       setChoice(null)
-      setHand(generateDiscardProblem(d))
+      setHand(generateDiscardProblem(d, cfg))
     },
-    [difficulty],
+    [difficulty, cfg],
   )
 
   const answer = (t: TileIndex) => {
@@ -153,11 +163,14 @@ export default function DiscardTrainer() {
           <div className="explainer">
             <h3>Why?</h3>
             <ul>
-              {explainDiscard(hand, best, options.find((o) => o.discard === choice)!).map(
-                (line, i) => (
-                  <li key={i}>{line}</li>
-                ),
-              )}
+              {explainDiscard(
+                hand,
+                best,
+                options.find((o) => o.discard === choice)!,
+                explainStyle,
+              ).map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
             </ul>
           </div>
           <table className="ukeire-table">

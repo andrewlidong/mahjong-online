@@ -1,5 +1,5 @@
 import { NUM_TILE_TYPES, TileIndex } from './tiles'
-import { shanten } from './shanten'
+import { HandConfig, RIICHI_CONFIG, shanten } from './shanten'
 
 export interface Ukeire {
   shanten: number
@@ -9,15 +9,15 @@ export interface Ukeire {
   count: number
 }
 
-/** Acceptance of a 13-tile hand: which draws reduce shanten, and how many remain. */
-export function ukeire13(counts: number[]): Ukeire {
-  const base = shanten(counts)
+/** Acceptance of a hand one tile short of full: which draws reduce shanten, and how many remain. */
+export function ukeire13(counts: number[], cfg: HandConfig = RIICHI_CONFIG): Ukeire {
+  const base = shanten(counts, cfg)
   const tiles: TileIndex[] = []
   let count = 0
   for (let t = 0; t < NUM_TILE_TYPES; t++) {
     if (counts[t] >= 4) continue
     counts[t]++
-    if (shanten(counts) < base) {
+    if (shanten(counts, cfg) < base) {
       tiles.push(t)
       count += 4 - (counts[t] - 1)
     }
@@ -28,19 +28,22 @@ export function ukeire13(counts: number[]): Ukeire {
 
 export interface DiscardOption {
   discard: TileIndex
-  /** shanten of the 13-tile hand after this discard */
+  /** shanten of the remaining hand after this discard */
   shanten: number
   /** acceptance after this discard */
   ukeire: Ukeire
 }
 
-/** Evaluate every distinct discard from a 14-tile hand, best first. */
-export function evaluateDiscards(counts: number[]): DiscardOption[] {
+/** Evaluate every distinct discard from a full (drawn) hand, best first. */
+export function evaluateDiscards(
+  counts: number[],
+  cfg: HandConfig = RIICHI_CONFIG,
+): DiscardOption[] {
   const options: DiscardOption[] = []
   for (let t = 0; t < NUM_TILE_TYPES; t++) {
     if (counts[t] === 0) continue
     counts[t]--
-    const uk = ukeire13(counts)
+    const uk = ukeire13(counts, cfg)
     options.push({ discard: t, shanten: uk.shanten, ukeire: uk })
     counts[t]++
   }

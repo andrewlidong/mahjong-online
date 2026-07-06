@@ -11,8 +11,11 @@ import {
 } from './tiles'
 import { DiscardOption } from './ukeire'
 
+/** Which value-note vocabulary to use: riichi yaku terms, generic fan terms, or none. */
+export type ExplainStyle = 'riichi' | 'fan' | 'plain'
+
 /**
- * Human-readable reasoning for a discard decision. `hand` is the 14-tile
+ * Human-readable reasoning for a discard decision. `hand` is the full-hand
  * counts array; `best` is the top-rated option, `chosen` the user's pick
  * (may be the same object).
  */
@@ -20,6 +23,7 @@ export function explainDiscard(
   hand: number[],
   best: DiscardOption,
   chosen: DiscardOption,
+  style: ExplainStyle = 'riichi',
 ): string[] {
   const lines: string[] = []
   lines.push(whyCut(hand, best.discard))
@@ -42,7 +46,7 @@ export function explainDiscard(
     }
   }
 
-  const valueNote = yakuNote(hand, best.discard)
+  const valueNote = yakuNote(hand, best.discard, style)
   if (valueNote) lines.push(valueNote)
 
   return lines
@@ -102,42 +106,48 @@ function suitSupport(hand: number[], t: TileIndex): number {
 }
 
 /** Optional note about hand value the best discard preserves or opens up. */
-function yakuNote(hand: number[], bestDiscard: TileIndex): string | null {
+function yakuNote(hand: number[], bestDiscard: TileIndex, style: ExplainStyle): string | null {
+  if (style === 'plain') return null
   const after = hand.slice()
   after[bestDiscard]--
 
-  // keeping a dragon pair = a guaranteed yaku one draw away
+  // keeping a dragon pair = guaranteed value one draw away in most styles
   for (let d = HAKU; d <= CHUN; d++) {
     if (after[d] >= 2) {
-      return (
-        `Note the ${tileName(d)} pair: one more copy is a guaranteed yaku (yakuhai), which ` +
-        `keeps the hand able to win even without riichi.`
-      )
+      return style === 'riichi'
+        ? `Note the ${tileName(d)} pair: one more copy is a guaranteed yaku (yakuhai), which ` +
+            `keeps the hand able to win even without riichi.`
+        : `Note the ${tileName(d)} pair: one more copy makes a dragon triplet, which scores in ` +
+            `nearly every style.`
     }
   }
 
-  // cutting the last terminal/honor keeps tanyao live
-  let simplesOnly = true
-  for (let i = 0; i < after.length; i++) {
-    if (after[i] > 0 && isTerminalOrHonor(i)) {
-      simplesOnly = false
-      break
+  if (style === 'riichi') {
+    // cutting the last terminal/honor keeps tanyao live
+    let simplesOnly = true
+    for (let i = 0; i < after.length; i++) {
+      if (after[i] > 0 && isTerminalOrHonor(i)) {
+        simplesOnly = false
+        break
+      }
+    }
+    if (simplesOnly && isTerminalOrHonor(bestDiscard)) {
+      return `Cutting ${tileName(bestDiscard)} also leaves the hand all simples — tanyao is now live as a yaku.`
+    }
+    if (simplesOnly) {
+      return `The hand is all simples — if it stays that way, tanyao gives it a yaku for free.`
     }
   }
-  if (simplesOnly && isTerminalOrHonor(bestDiscard)) {
-    return `Cutting ${tileName(bestDiscard)} also leaves the hand all simples — tanyao is now live as a yaku.`
-  }
-  if (simplesOnly) {
-    return `The hand is all simples — if it stays that way, tanyao gives it a yaku for free.`
-  }
 
-  // one-suit-plus-honors hands are worth noting
+  // one-suit-plus-honors hands are worth noting in every style
   const suits = new Set<string>()
   for (let i = 0; i < 27; i++) {
     if (after[i] > 0) suits.add(suitOf(i))
   }
   if (suits.size === 1) {
-    return `All suited tiles are in one suit — this hand is heading toward honitsu/chinitsu, a big value boost.`
+    return style === 'riichi'
+      ? `All suited tiles are in one suit — this hand is heading toward honitsu/chinitsu, a big value boost.`
+      : `All suited tiles are in one suit — a half or full flush is a big value boost in this style.`
   }
 
   return null
